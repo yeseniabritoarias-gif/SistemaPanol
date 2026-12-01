@@ -34,7 +34,7 @@ public class ModuloPrestamos {
 
             switch (opcion) {
                 case 1 -> registrar(teclado);
-                case 2 -> System.out.println("Opción en construcción.");
+                case 2 -> registrarDevolucion(teclado);
                 case 3 -> verActivos();
                 case 4 -> System.out.println("Volviendo al menú principal...");
                 default -> System.out.println("Opción no válida. Ingrese un número del 1 al 4.");
@@ -57,7 +57,6 @@ public class ModuloPrestamos {
 
         try (Connection conexion = Conexion.conectar()) {
 
-            // 1. Revisar el trabajador
             String nombreTrabajador;
             boolean activo;
 
@@ -65,7 +64,6 @@ public class ModuloPrestamos {
                     "SELECT nombre, activo FROM trabajador WHERE rut = ?")) {
                 consulta.setString(1, rut);
                 try (ResultSet resultado = consulta.executeQuery()) {
-                    // Criterio 4: RUT no registrado
                     if (!resultado.next()) {
                         System.out.println("El trabajador no existe.");
                         return;
@@ -80,7 +78,6 @@ public class ModuloPrestamos {
                 return;
             }
 
-            // 2. Revisar la herramienta
             String nombreHerramienta;
             String estado;
 
@@ -97,13 +94,11 @@ public class ModuloPrestamos {
                 }
             }
 
-            // Criterio 2: la herramienta debe estar Disponible
             if (!"Disponible".equals(estado)) {
                 System.out.println("La herramienta no está disponible. Estado actual: " + estado);
                 return;
             }
 
-            // 3. Revisar el límite de préstamos (Criterio 3)
             try (PreparedStatement consulta = conexion.prepareStatement(
                     "SELECT COUNT(*) FROM prestamo WHERE rut_trabajador = ? AND fecha_devolucion_real IS NULL")) {
                 consulta.setString(1, rut);
@@ -116,7 +111,6 @@ public class ModuloPrestamos {
                 }
             }
 
-            // 4. Pedir la fecha de devolución
             System.out.print("¿En cuántos días la devolverá? (0 = hoy): ");
             int dias;
             try {
@@ -130,7 +124,6 @@ public class ModuloPrestamos {
             }
             LocalDate fechaEsperada = LocalDate.now().plusDays(dias);
 
-            // 5. Guardar el préstamo y cambiar el estado de la herramienta (las dos cosas juntas)
             conexion.setAutoCommit(false);
 
             try (PreparedStatement insertar = conexion.prepareStatement(
@@ -152,13 +145,114 @@ public class ModuloPrestamos {
                 throw e;
             }
 
-            // Criterio 1: préstamo guardado y herramienta Prestada
             System.out.println("Préstamo registrado correctamente.");
             System.out.println(nombreHerramienta + " entregada a " + nombreTrabajador
                     + ". Devolver el " + fechaEsperada.format(FORMATO_FECHA) + ".");
 
         } catch (SQLException e) {
             System.out.println("Error al registrar el préstamo: " + e.getMessage());
+        }
+    }
+
+    // HU-06 Registrar devolución
+    private static void registrarDevolucion(Scanner teclado) {
+        System.out.print("Ingrese el código de la herramienta que se devuelve: ");
+        String codigo = teclado.nextLine().trim().toUpperCase();
+
+        if (codigo.isEmpty()) {
+            System.out.println("Complete el campo obligatorio: código.");
+            return;
+        }
+
+        try (Connection conexion = Conexion.conectar()) {
+
+            // 1. Buscar el préstamo activo de esa herramienta
+            int idPrestamo;
+            String nombreHerramienta;
+            String nombreTrabajador;
+            LocalDate fechaEsperada;
+
+            String sqlBuscar = "SELECT p.id, p.fecha_devolucion_esperada, h.nombre AS herramienta, t.nombre AS trabajador "
+                    + "FROM prestamo p "
+                    + "JOIN herramienta h ON h.codigo = p.codigo_herramienta "
+                    + "JOIN trabajador t ON t.rut = p.rut_trabajador "
+                    + "WHERE p.codigo_herramienta = ? AND p.fecha_devolucion_real IS NULL";
+
+            try (PreparedStatement consulta = conexion.prepareStatement(sqlBuscar)) {
+                consulta.setString(1, codigo);
+                try (ResultSet resultado = consulta.executeQuery()) {
+                    if (!resultado.next()) {
+                        System.out.println("La herramienta no tiene un préstamo activo.");
+                        return;
+                    }
+                    idPrestamo = resultado.getInt("id");
+                    fechaEsperada = resultado.getObject("fecha_devolucion_esperada", LocalDate.class);
+                    nombreHerramienta = resultado.getString("herramienta");
+                    nombreTrabajador = resultado.getString("trabajador");
+                }
+            }
+
+            System.out.println("Préstamo N° " + idPrestamo + ": " + nombreHerramienta
+                    + " en poder de " + nombreTrabajador
+                    + " (devolver el " + fechaEsperada.format(FORMATO_FECHA) + ").");
+
+            // 2. Preguntar en qué estado vuelve
+            System.out.print("¿La herramienta vuelve en buen estado? (S/N): ");
+            String respuesta = teclado.nextLine().trim().toUpperCase();
+
+            String estadoDevolucion;
+            String nuevoEstadoHerramienta;
+            String observaciones = null;
+
+            if (respuesta.equals("S")) {
+                // Criterio 1: buen estado → vuelve a Disponible
+                estadoDevolucion = "Buen estado";
+                nuevoEstadoHerramienta = "Disponible";
+            } else if (respuesta.equals("N")) {
+                // Criterio 2: dañada → pasa a En mantención y se guardan observaciones
+                estadoDevolucion = "Dañada";
+                nuevoEstadoHerramienta = "En mantención";
+                System.out.print("Describa el daño: ");
+                observaciones = teclado.nextLine().trim();
+            } else {
+                System.out.println("Respuesta no válida. No se registró la devolución.");
+                return;
+            }
+
+            // 3. Cerrar el préstamo y cambiar el estado de la herramienta (las dos cosas juntas)
+            conexion.setAutoCommit(false);
+
+            try (PreparedStatement cerrar = conexion.prepareStatement(
+                    "UPDATE prestamo SET fecha_devolucion_real = CURRENT_TIMESTAMP, "
+                            + "estado_devolucion = ?, observaciones = ? WHERE id = ?");
+                 PreparedStatement actualizar = conexion.prepareStatement(
+                         "UPDATE herramienta SET estado = ? WHERE codigo = ?")) {
+
+                cerrar.setString(1, estadoDevolucion);
+                cerrar.setString(2, observaciones == null || observaciones.isEmpty() ? null : observaciones);
+                cerrar.setInt(3, idPrestamo);
+                cerrar.executeUpdate();
+
+                actualizar.setString(1, nuevoEstadoHerramienta);
+                actualizar.setString(2, codigo);
+                actualizar.executeUpdate();
+
+                conexion.commit();
+            } catch (SQLException e) {
+                conexion.rollback();
+                throw e;
+            }
+
+            // Criterio 3: se informa si la devolución fue con atraso
+            if (LocalDate.now().isAfter(fechaEsperada)) {
+                System.out.println("Devolución registrada con atraso.");
+            } else {
+                System.out.println("Devolución registrada correctamente.");
+            }
+            System.out.println("La herramienta pasa a estado: " + nuevoEstadoHerramienta + ".");
+
+        } catch (SQLException e) {
+            System.out.println("Error al registrar la devolución: " + e.getMessage());
         }
     }
 
