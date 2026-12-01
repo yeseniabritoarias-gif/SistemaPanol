@@ -39,7 +39,7 @@ public class Main {
             switch (opcion) {
                 case 1 -> ModuloHerramientas.mostrarMenu(teclado);
                 case 2 -> System.out.println("Módulo Trabajadores (en construcción)");
-                case 3 -> System.out.println("Módulo Préstamos (en construcción)");
+                case 3 -> ModuloPrestamos.mostrarMenu(teclado);
                 case 4 -> System.out.println("Gracias por usar el Sistema de Pañol. Hasta luego.");
                 default -> System.out.println("Opción no válida. Ingrese un número del 1 al 4.");
             }
