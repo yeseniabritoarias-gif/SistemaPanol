@@ -32,7 +32,7 @@ public class ModuloHerramientas {
                 case 1 -> registrar(teclado);
                 case 2 -> buscar(teclado);
                 case 3 -> actualizar(teclado);
-                case 4 -> System.out.println("Opción en construcción.");
+                case 4 -> darDeBaja(teclado);
                 case 5 -> System.out.println("Volviendo al menú principal...");
                 default -> System.out.println("Opción no válida. Ingrese un número del 1 al 5.");
             }
@@ -141,7 +141,6 @@ public class ModuloHerramientas {
         String estadoActual;
         String ubicacionActual;
 
-        // 1. Buscar la herramienta y mostrar sus datos actuales
         String sqlBuscar = "SELECT nombre, estado, ubicacion FROM herramienta WHERE codigo = ?";
 
         try (Connection conexion = Conexion.conectar();
@@ -169,7 +168,6 @@ public class ModuloHerramientas {
             return;
         }
 
-        // 2. Pedir los datos nuevos (Enter = mantener el valor actual)
         System.out.println("Presione Enter para mantener el valor actual.");
 
         System.out.print("Nuevo código [" + codigoActual + "]: ");
@@ -207,13 +205,11 @@ public class ModuloHerramientas {
             return;
         }
 
-        // Criterio 2: una herramienta prestada no cambia de estado aquí
         if ("Prestada".equals(estadoActual) && !nuevoEstado.equals(estadoActual)) {
             System.out.println("La herramienta está prestada. Registre la devolución para cambiar su estado.");
             return;
         }
 
-        // 3. Guardar los cambios
         String sqlActualizar = "UPDATE herramienta SET codigo = ?, nombre = ?, ubicacion = ?, estado = ? "
                 + "WHERE codigo = ?";
 
@@ -227,18 +223,83 @@ public class ModuloHerramientas {
             consulta.setString(5, codigoActual);
             consulta.executeUpdate();
 
-            // Criterio 1: los cambios quedan guardados
             System.out.println("Herramienta actualizada correctamente.");
 
         } catch (SQLException e) {
             if ("23505".equals(e.getSQLState())) {
-                // Criterio 3: el nuevo código ya existe
                 System.out.println("El código ya está registrado. No se guardaron los cambios.");
             } else if ("23503".equals(e.getSQLState())) {
                 System.out.println("No se puede cambiar el código: la herramienta tiene préstamos registrados.");
             } else {
                 System.out.println("Error al actualizar: " + e.getMessage());
             }
+        }
+    }
+
+    // HU-04 Dar de baja herramienta
+    private static void darDeBaja(Scanner teclado) {
+        System.out.print("Ingrese el código de la herramienta a dar de baja: ");
+        String codigo = teclado.nextLine().trim().toUpperCase();
+
+        String nombre;
+        String estado;
+
+        // 1. Buscar la herramienta
+        String sqlBuscar = "SELECT nombre, estado FROM herramienta WHERE codigo = ?";
+
+        try (Connection conexion = Conexion.conectar();
+             PreparedStatement consulta = conexion.prepareStatement(sqlBuscar)) {
+
+            consulta.setString(1, codigo);
+
+            try (ResultSet resultado = consulta.executeQuery()) {
+                if (!resultado.next()) {
+                    System.out.println("No se encontraron resultados.");
+                    return;
+                }
+                nombre = resultado.getString("nombre");
+                estado = resultado.getString("estado");
+            }
+
+        } catch (SQLException e) {
+            System.out.println("Error al buscar: " + e.getMessage());
+            return;
+        }
+
+        if ("Dada de baja".equals(estado)) {
+            System.out.println("La herramienta ya está dada de baja.");
+            return;
+        }
+
+        // Criterio 2: no se puede dar de baja una herramienta prestada
+        if ("Prestada".equals(estado)) {
+            System.out.println("No se puede dar de baja una herramienta prestada.");
+            return;
+        }
+
+        // Criterio 3: pedir confirmación
+        System.out.print("¿Seguro que desea dar de baja " + codigo + " - " + nombre + "? (S/N): ");
+        String respuesta = teclado.nextLine().trim().toUpperCase();
+
+        if (!respuesta.equals("S")) {
+            System.out.println("Operación cancelada. La herramienta no cambió.");
+            return;
+        }
+
+        // 2. Cambiar el estado (no se borra la fila, para no perder el historial)
+        String sqlBaja = "UPDATE herramienta SET estado = 'Dada de baja' WHERE codigo = ?";
+
+        try (Connection conexion = Conexion.conectar();
+             PreparedStatement consulta = conexion.prepareStatement(sqlBaja)) {
+
+            consulta.setString(1, codigo);
+            consulta.executeUpdate();
+
+            // Criterio 1: el estado cambia a "Dada de baja"
+            System.out.println("Herramienta dada de baja correctamente.");
+
+        } catch (SQLException e) {
+            System.out.println("Error al dar de baja: " + e.getMessage());
         }
     }
 
