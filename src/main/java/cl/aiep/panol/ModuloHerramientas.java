@@ -31,7 +31,8 @@ public class ModuloHerramientas {
             switch (opcion) {
                 case 1 -> registrar(teclado);
                 case 2 -> buscar(teclado);
-                case 3, 4 -> System.out.println("Opción en construcción.");
+                case 3 -> actualizar(teclado);
+                case 4 -> System.out.println("Opción en construcción.");
                 case 5 -> System.out.println("Volviendo al menú principal...");
                 default -> System.out.println("Opción no válida. Ingrese un número del 1 al 5.");
             }
@@ -92,7 +93,6 @@ public class ModuloHerramientas {
         System.out.print("Ingrese código o parte del nombre (Enter para ver todas): ");
         String texto = teclado.nextLine().trim();
 
-        // ILIKE busca sin importar mayúsculas o minúsculas; % significa "cualquier texto"
         String sql = "SELECT codigo, nombre, categoria, estado, ubicacion FROM herramienta "
                 + "WHERE codigo ILIKE ? OR nombre ILIKE ? ORDER BY codigo";
 
@@ -106,7 +106,6 @@ public class ModuloHerramientas {
                 boolean hayResultados = false;
 
                 while (resultado.next()) {
-                    // Imprime el encabezado solo una vez, antes de la primera fila
                     if (!hayResultados) {
                         System.out.printf("%-10s %-25s %-20s %-15s %-15s%n",
                                 "CÓDIGO", "NOMBRE", "CATEGORÍA", "ESTADO", "UBICACIÓN");
@@ -123,7 +122,6 @@ public class ModuloHerramientas {
                             ubicacion == null ? "-" : ubicacion);
                 }
 
-                // Criterio 3: no hay coincidencias
                 if (!hayResultados) {
                     System.out.println("No se encontraron resultados.");
                 }
@@ -131,6 +129,116 @@ public class ModuloHerramientas {
 
         } catch (SQLException e) {
             System.out.println("Error al buscar: " + e.getMessage());
+        }
+    }
+
+    // HU-03 Actualizar herramienta
+    private static void actualizar(Scanner teclado) {
+        System.out.print("Ingrese el código de la herramienta a actualizar: ");
+        String codigoActual = teclado.nextLine().trim().toUpperCase();
+
+        String nombreActual;
+        String estadoActual;
+        String ubicacionActual;
+
+        // 1. Buscar la herramienta y mostrar sus datos actuales
+        String sqlBuscar = "SELECT nombre, estado, ubicacion FROM herramienta WHERE codigo = ?";
+
+        try (Connection conexion = Conexion.conectar();
+             PreparedStatement consulta = conexion.prepareStatement(sqlBuscar)) {
+
+            consulta.setString(1, codigoActual);
+
+            try (ResultSet resultado = consulta.executeQuery()) {
+                if (!resultado.next()) {
+                    System.out.println("No se encontraron resultados.");
+                    return;
+                }
+                nombreActual = resultado.getString("nombre");
+                estadoActual = resultado.getString("estado");
+                ubicacionActual = resultado.getString("ubicacion");
+            }
+
+        } catch (SQLException e) {
+            System.out.println("Error al buscar: " + e.getMessage());
+            return;
+        }
+
+        if ("Dada de baja".equals(estadoActual)) {
+            System.out.println("No se puede actualizar una herramienta dada de baja.");
+            return;
+        }
+
+        // 2. Pedir los datos nuevos (Enter = mantener el valor actual)
+        System.out.println("Presione Enter para mantener el valor actual.");
+
+        System.out.print("Nuevo código [" + codigoActual + "]: ");
+        String nuevoCodigo = teclado.nextLine().trim().toUpperCase();
+        if (nuevoCodigo.isEmpty()) {
+            nuevoCodigo = codigoActual;
+        }
+        if (nuevoCodigo.length() > 10) {
+            System.out.println("El código no puede tener más de 10 caracteres.");
+            return;
+        }
+
+        System.out.print("Nuevo nombre [" + nombreActual + "]: ");
+        String nuevoNombre = teclado.nextLine().trim();
+        if (nuevoNombre.isEmpty()) {
+            nuevoNombre = nombreActual;
+        }
+
+        System.out.print("Nueva ubicación [" + (ubicacionActual == null ? "-" : ubicacionActual) + "]: ");
+        String nuevaUbicacion = teclado.nextLine().trim();
+        if (nuevaUbicacion.isEmpty()) {
+            nuevaUbicacion = ubicacionActual;
+        }
+
+        System.out.print("Nuevo estado: 1) Disponible 2) En mantención [" + estadoActual + "]: ");
+        String nuevoEstado = switch (teclado.nextLine().trim()) {
+            case "" -> estadoActual;
+            case "1" -> "Disponible";
+            case "2" -> "En mantención";
+            default -> null;
+        };
+
+        if (nuevoEstado == null) {
+            System.out.println("Estado no válido. No se guardaron los cambios.");
+            return;
+        }
+
+        // Criterio 2: una herramienta prestada no cambia de estado aquí
+        if ("Prestada".equals(estadoActual) && !nuevoEstado.equals(estadoActual)) {
+            System.out.println("La herramienta está prestada. Registre la devolución para cambiar su estado.");
+            return;
+        }
+
+        // 3. Guardar los cambios
+        String sqlActualizar = "UPDATE herramienta SET codigo = ?, nombre = ?, ubicacion = ?, estado = ? "
+                + "WHERE codigo = ?";
+
+        try (Connection conexion = Conexion.conectar();
+             PreparedStatement consulta = conexion.prepareStatement(sqlActualizar)) {
+
+            consulta.setString(1, nuevoCodigo);
+            consulta.setString(2, nuevoNombre);
+            consulta.setString(3, nuevaUbicacion);
+            consulta.setString(4, nuevoEstado);
+            consulta.setString(5, codigoActual);
+            consulta.executeUpdate();
+
+            // Criterio 1: los cambios quedan guardados
+            System.out.println("Herramienta actualizada correctamente.");
+
+        } catch (SQLException e) {
+            if ("23505".equals(e.getSQLState())) {
+                // Criterio 3: el nuevo código ya existe
+                System.out.println("El código ya está registrado. No se guardaron los cambios.");
+            } else if ("23503".equals(e.getSQLState())) {
+                System.out.println("No se puede cambiar el código: la herramienta tiene préstamos registrados.");
+            } else {
+                System.out.println("Error al actualizar: " + e.getMessage());
+            }
         }
     }
 
