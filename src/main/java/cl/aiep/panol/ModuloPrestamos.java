@@ -150,7 +150,12 @@ public class ModuloPrestamos {
                     + ". Devolver el " + fechaEsperada.format(FORMATO_FECHA) + ".");
 
         } catch (SQLException e) {
-            System.out.println("Error al registrar el préstamo: " + e.getMessage());
+            if ("23505".equals(e.getSQLState())) {
+                // Lo detecta el índice un_prestamo_activo de la base de datos
+                System.out.println("La herramienta ya tiene un préstamo activo.");
+            } else {
+                System.out.println("Error al registrar el préstamo: " + e.getMessage());
+            }
         }
     }
 

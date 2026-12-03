@@ -36,3 +36,8 @@ CREATE TABLE prestamo (
                               CHECK (estado_devolucion IN ('Buen estado', 'Dañada')),
     observaciones             TEXT
 );
+
+-- Una herramienta solo puede tener un préstamo activo (sin devolver) a la vez
+CREATE UNIQUE INDEX un_prestamo_activo
+    ON prestamo (codigo_herramienta)
+    WHERE fecha_devolucion_real IS NULL;
